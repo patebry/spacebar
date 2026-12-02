@@ -183,11 +183,15 @@ func visible(_ v: NSView) -> Bool {
     return v.window != nil && v.frame.width > 1 && v.frame.height > 1
 }
 struct Natives {
-    var pdf: (document: PDFDocument, scaleFactor: CGFloat)?, player: AVPlayerView?, image: ImageScrollView?, text: NSTextView?, ql: QLPreviewView?, html: WKWebView?
+    var pdf: PDFView?, player: AVPlayerView?, image: ImageScrollView?, text: NSTextView?, ql: QLPreviewView?, html: WKWebView?
+    var readingPDF: PDFReadingView?
+    var pdfDocument: PDFDocument? { readingPDF?.document ?? pdf?.document }
+    var pdfScale: CGFloat { readingPDF?.scaleFactor ?? pdf?.scaleFactor ?? 0 }
+
     /// The kinds of native view on screen, as the page's view names them.
     var shown: Set<String> {
         var s: Set<String> = []
-        if pdf != nil { s.insert("pdf") }
+        if pdfDocument != nil { s.insert("pdf") }
         if player != nil { s.insert("media") }
         if image != nil { s.insert("bitmap") }
         if text != nil { s.insert("rtf") }
@@ -203,8 +207,8 @@ func natives() -> Natives {
         // Apple's preview draws with views of its own (a web view for Office files): they are the preview, not another pane.
         if !(v is QLPreviewView) { stack += v.subviews }
         guard visible(v) else { continue }
-        if let p = v as? PDFReadingView, let doc = p.document, p.painted { n.pdf = (doc, p.scaleFactor) }
-        if let p = v as? PDFView, let doc = p.document { n.pdf = (doc, p.scaleFactor) }
+        if let p = v as? PDFReadingView, p.painted { n.readingPDF = p }
+        if let p = v as? PDFView, p.document != nil { n.pdf = p }
         if let p = v as? AVPlayerView, p.player?.currentItem != nil { n.player = p }
         if let s = v as? ImageScrollView, (s.documentView as? NSImageView)?.image != nil { n.image = s }
         if let t = v as? NSTextView, !(t.enclosingScrollView is ImageScrollView), t.string.count > 0 { n.text = t }
@@ -377,7 +381,7 @@ if flows.contains("1") {
                 if let m = prevMarker, m != own, p.text.contains(m) { problems.append("still shows \(m) from the last file") }
                 if textual, let m = own, !p.text.contains(m) { problems.append("its text (\(m)) is not on the page") }
                 if !stray.isEmpty { problems.append("a stale native view is up: \(stray.sorted())") }
-                if w.view == "pdf", let t = n.pdf?.document.page(at: 0)?.string, let m = own, !t.contains(m) { problems.append("the PDF is another file's") }
+                if w.view == "pdf", let t = n.pdfDocument?.page(at: 0)?.string, let m = own, !t.contains(m) { problems.append("the PDF is another file's") }
                 if w.view == "rtf", let t = n.text?.string, let m = own, !t.contains(m) { problems.append("the rich text is another file's") }
                 check("1: ↓ \(name) (\(w.view)) painted in \(String(format: "%.0f", w.painted!)) ms, no stale frame", problems.isEmpty, problems.joined(separator: "; "))
             }
@@ -595,7 +599,7 @@ if flows.contains("4") {
             let got = js("[...document.querySelectorAll('#doc img')].filter((i) => i.naturalWidth > 0).length") as? Int ?? 0
             if got < n { problems.append("\(got) of \(n) notebook images drawn") }
         }
-        if let n = spec["pages"] as? Int, s.natives.pdf?.document.pageCount != n { problems.append("\(s.natives.pdf?.document.pageCount ?? 0) PDF pages") }
+        if let n = spec["pages"] as? Int, s.natives.pdfDocument?.pageCount != n { problems.append("\(s.natives.pdfDocument?.pageCount ?? 0) PDF pages") }
         if let n = spec["mermaid"] as? Int {
             let got = js("document.querySelectorAll('#doc pre.mermaid svg').length") as? Int ?? 0
             if got < n { problems.append("\(got) mermaid diagrams drawn") }
@@ -1011,9 +1015,9 @@ if flows.contains("11") {
     press("pagedown", settle: 0.5)
     press("pagedown", settle: 0.5)
     check("11: Page Down moves the PDF, and the counter follows", counter() != "1 / 500" && counter().hasSuffix("/ 500"), counter())
-    let z0 = web.pageZoom, s0 = natives().pdf?.scaleFactor ?? 0
+    let z0 = web.pageZoom, s0 = natives().pdfScale
     press("zoomIn")
-    check("11: ⌘+ zooms the PDF, not the toolbar", web.pageZoom == z0 && (natives().pdf?.scaleFactor ?? 0) > s0, "page zoom \(web.pageZoom), pdf \(s0) -> \(natives().pdf?.scaleFactor ?? 0)")
+    check("11: ⌘+ zooms the PDF, not the toolbar", web.pageZoom == z0 && natives().pdfScale > s0, "page zoom \(web.pageZoom), pdf \(s0) -> \(natives().pdfScale)")
     press("zoomReset")
     press("find")
     _ = js("findField.value = 'Page 42'; findInput('Page 42'); 0")

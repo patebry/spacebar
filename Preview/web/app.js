@@ -4045,7 +4045,8 @@ function gridFirstRow() {
   post({ type: 'log', msg: `grid first row ${Math.round(performance.now() - grid.t0)}ms (${row.length} thumbnails)` });
 }
 
-const gridObserver = new ResizeObserver(() => gridLayout());
+// Changing the grid height can change the viewport width when scrollbars take up space.
+const gridObserver = new ResizeObserver(() => requestAnimationFrame(gridLayout));
 // A taller window shows more rows at the same width, which the observer does not see.
 window.addEventListener('resize', () => { if (gridShown()) { grid.win = ''; gridWindow(); } });
 let gridScrollQueued = false;

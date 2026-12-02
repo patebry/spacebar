@@ -1421,7 +1421,7 @@ def steady_chrome(page, check, out):
         page.cmd('@wait:0.3')
 
     PLACES = """const x = (id) => { const e = document.getElementById(id), r = e.getBoundingClientRect(), cs = getComputedStyle(e);
-        return [Math.round(r.left), Math.round(r.width), cs.display !== 'none' && cs.visibility === 'visible'] };
+        return [Math.round(document.documentElement.clientWidth - r.right), Math.round(r.width), cs.display !== 'none' && cs.visibility === 'visible'] };
       return { raw: x('raw'), find: x('find-btn'), aa: x('aa'), edit: x('edit'), label: document.getElementById('edit').textContent,
         title: document.getElementById('edit').title, stats: document.getElementById('kind').textContent + '|' + document.getElementById('stats').textContent };"""
     page.cmd('@size:1100x760')
@@ -1441,7 +1441,7 @@ def steady_chrome(page, check, out):
     # Floating over the page (Minimal chrome, or a panel under 480px) the slots hold too, on every frame of the switches. There
     # Open is the viewer's own button for a file that is not Markdown, so the toolbar's keeps its slot empty.
     SLOTS = """const W = window.__slots = { f: [], stop: false }; const fr = () => { if (W.stop) return;
-        W.f.push(['raw', 'find-btn', 'aa', 'edit'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; }));
+        W.f.push(['raw', 'find-btn', 'aa', 'edit'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [Math.round(document.documentElement.clientWidth - r.right), Math.round(r.width)]; }));
         requestAnimationFrame(fr); }; requestAnimationFrame(fr); return 1;"""
     floating = {}
     for label, minimal, size in (('minimal', True, '1100x760'), ('narrow', False, '470x700'), ('minimal narrow', True, '470x700')):
@@ -1471,7 +1471,7 @@ def steady_chrome(page, check, out):
           'Open: one word on every file, "Reveal" where only Finder may show it; the tooltip says where it opens (no ⌘O in Quick Look)', json.dumps(labels))
     view('code.ts')
     page.cmd('@eval:sb.setOpener(' + json.dumps({'path': D('code.ts'), 'app': 'Visual Studio Code', 'editor': True}) + '); 0')
-    named = page.js("const e = document.getElementById('edit'); return [e.textContent, e.title, Math.round(e.getBoundingClientRect().left)]")
+    named = page.js("const e = document.getElementById('edit'); return [e.textContent, e.title, Math.round(document.documentElement.clientWidth - e.getBoundingClientRect().right)]")
     check(named == ['Open', 'Open in Visual Studio Code', places['code.ts']['edit'][0]],
           'Open: the app named by the writer goes in the tooltip; the button stays one word, in place', json.dumps(named))
 
@@ -3420,9 +3420,13 @@ def folder_grid(page, check, out):
         rr = page.cmd(f'@eval:window.scrollTo(0, document.querySelector(".ov-grid").offsetHeight * {i / 32}); 0')
         ww = page.cmd('@wait:0.05')
         stops += len(msgs(rr, '_thumbStop') + msgs(ww, '_thumbStop'))
-    ww = page.cmd('@wait:2.5')
-    stops += len(msgs(ww, '_thumbStop'))
-    s1 = page.cmd('@thumbs')['result']
+    # Two workers can take longer than 2.5 s to drain a viewport of deliberately slowed thumbnails.
+    s1 = {}
+    def thumbnails_finished():
+        s1.update(page.cmd('@thumbs')['result'])
+        return s1['pending'] == 0 and page.js("return [...document.querySelectorAll('#doc a.gt')].every(a => a.querySelector('img.ld'))")
+
+    stops += len(msgs({'messages': poll(page, thumbnails_finished)}, '_thumbStop'))
     made, dropped = s1['made'] - s0['made'], s1['dropped'] - s0['dropped'] + s1['abandoned'] - s0['abandoned']
     check(stops > 0 and dropped > 0 and made < 15 * 8 and s1['pending'] == 0 and s1['peak'] <= 6,
           'grid: scrolling past thumbnails being made stops their loads; the dropped ones are never made, six at a time at most',
@@ -3967,10 +3971,11 @@ def main():
         page.cmd('@eval:sb.render(' + json.dumps(dict(stub, view='loading', cloud=True)) + '); 0')
         ld = page.js("""const l = document.querySelector('#doc .viewer-loading'); const s = l && l.querySelector('.spinner');
           return l && { view: document.documentElement.dataset.view, role: l.getAttribute('role'), text: l.querySelector('.loading-text').textContent,
-            note: l.querySelector('.viewer-note').textContent, anim: getComputedStyle(s).animationName, buttons: document.querySelectorAll('#doc button').length,
+            note: l.querySelector('.viewer-note').textContent, anim: getComputedStyle(s).animationName,
+            reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, buttons: document.querySelectorAll('#doc button').length,
             edit: document.getElementById('edit').hidden }""")
         check(ld and ld['view'] == 'loading' and ld['role'] == 'status' and ld['text'] == 'Loading…' and ld['note'] == 'Downloading from iCloud'
-              and 'sb-spin' in ld['anim'] and ld['buttons'] == 0 and ld['edit'], 'loading: "Loading…" with a spinner, no buttons, no Open', json.dumps(ld))
+              and ('sb-spin' in ld['anim'].split(', ') if not ld['reducedMotion'] else ld['anim'] == 'none') and ld['buttons'] == 0 and ld['edit'], 'loading: "Loading…" with a spinner, no buttons, no Open', json.dumps(ld))
         page.cmd('@eval:sb.render(' + json.dumps(dict(stub, view='info', icon='markdown', kindName='Markdown', canOpen=False, size=1010,
                                                      note='This file is in iCloud and couldn’t be downloaded.')) + '); 0')
         card = page.js("""const c = document.querySelector('#doc .info-card'); return c && [c.querySelector('.viewer-note').textContent,

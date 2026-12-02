@@ -128,9 +128,11 @@ final class Tap: NSObject, WKScriptMessageHandler {
 }
 final class Weak { weak var w: ViewerWindow?; init(_ w: ViewerWindow) { self.w = w } }
 var tapped: [Weak] = []
+var stayedAccessory = true
 /// Every window the viewer makes (a Space's, or a spare it adds after one) is tapped and kept drawing off screen before its
 /// page can render: run after each turn of the run loop, and the viewer makes windows only on the main thread.
 func tapWindows() {
+    stayedAccessory = stayedAccessory && NSApp.activationPolicy() == .accessory
     for w in viewer.windows where !tapped.contains(where: { $0.w === w }) {
         tapped.append(Weak(w))
         let ucc = w.host.web.configuration.userContentController
@@ -157,6 +159,7 @@ func nativeUp(_ w: ViewerWindow) -> Bool {
     while let v = stack.popLast() {
         stack += v.subviews
         if v.isHidden || v.superview == nil { continue }
+        if let p = v as? PDFReadingView, p.painted { return true }
         if let p = v as? PDFView, p.document != nil, p.frame.width > 0 { return true }
         if let s = v as? ImageScrollView, (s.documentView as? NSImageView)?.image != nil, s.frame.width > 0 { return true }
     }
@@ -453,6 +456,7 @@ check("the first visible frame of the next file never shows the last one", stale
 check(String(format: "every close orders the panel out within %.0f ms", settle * 1000), closedLeftUp == 0)
 check("an image that fell back to its info card is rendered once per show", brokenRenders.allSatisfy { $0 == 1 })
 check("a second Space on the open file brings its window forward: same window, request adopted, no new window, no new render", reSpaceKept)
+check("the off-screen viewer stays out of the Dock", stayedAccessory)
 check("a window a Space opened is not key, and the Space did not activate the app", notKey)
 check("zoom in the panel: pinch, two-finger double tap, double-click, ⌘+ and ⌘0, on <img> and ImagePane", zoomFailures.isEmpty)
 print(failures == 0 ? "viewer latency: all targets met" : "viewer latency: \(failures) targets missed")

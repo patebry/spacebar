@@ -74,7 +74,7 @@ container.addSubview(web)
 window.contentView = container
 window.orderBack(nil)
 
-let pane = PDFPane()
+let pane = PDFPane(startsInteractive: true)
 /// The pane's find, which may answer later: waits up to 5 s for it.
 func findNow(_ q: String) -> Int {
     var n: Int?
@@ -338,6 +338,66 @@ check("close: the document is freed", weakB == nil && pane.view.document == nil)
 check("close: no descriptor left on either file", openDescriptors(a.path) == 0 && openDescriptors(b.path) == 0)
 pane.place(message: ["path": b.path, "x": 0, "y": 0, "w": 100, "h": 100], in: web)
 check("close: a late message does not bring it back", pane.view.superview == nil && pane.view.isHidden)
+
+// ---- the low-memory reading view paints pages before creating an interactive PDFView ----
+let reading = PDFPane(startsInteractive: false)
+reading.show(docA, path: a.path, over: web)
+reading.place(message: msg, in: web)
+if let surface = container.subviews.compactMap({ $0 as? PDFReadingView }).first,
+   let bitmap = surface.bitmapImageRepForCachingDisplay(in: surface.bounds) {
+    surface.cacheDisplay(in: surface.bounds, to: bitmap)
+    let sample = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB)
+    check("reading: the PDF's blue page is drawn before PDFView is used",
+          surface.painted && reading.view.document == nil && (sample?.blueComponent ?? 0) > 0.7 && (sample?.redComponent ?? 1) < 0.2,
+          "\(String(describing: sample))")
+    reading.go(toPage: 2)
+    spin(0.1)
+    check("reading: go to page scrolls without loading the interactive PDFView", reading.shownPage == 2 && reading.view.document == nil)
+    reading.zoom("zoomIn")
+    spin(0.1)
+    check("reading: switching to interactive zoom keeps the page and removes the reading surface",
+          reading.view.document === docA && reading.shownPage == 2 && surface.superview == nil && !reading.view.autoScales,
+          "shown page: \(reading.shownPage ?? -1)")
+} else {
+    check("reading: placed above the web view and produces a bitmap", false)
+}
+reading.close()
+
+reading.show(docC, path: c.path, over: web)
+reading.place(message: msg.merging(["path": c.path]) { _, n in n }, in: web)
+if let surface = container.subviews.compactMap({ $0 as? PDFReadingView }).first {
+    var followed: URL?
+    reading.onLink = { followed = $0 }
+    let viewport = surface.contentView
+    let scale = surface.scaleFactor
+    let point = NSPoint(x: viewport.bounds.midX + (80 - 300) * scale,
+                        y: viewport.bounds.minY + 8 + (800 - 615) * scale)
+    let location = viewport.convert(point, to: nil)
+    input([mouse(.leftMouseDown, location), mouse(.leftMouseUp, location)])
+    check("reading: the first click follows a PDF link through the interactive view", followed == link.url)
+} else {
+    check("reading: the link is initially in the reading view", false)
+}
+reading.close()
+
+if let cropped = PDFDocument(url: b), let page = cropped.page(at: 0) {
+    page.setBounds(NSRect(x: 60, y: 90, width: 150, height: 100), for: .cropBox)
+    page.rotation = 90
+    reading.show(cropped, path: b.path, over: web)
+    reading.place(message: msg.merging(["path": b.path]) { _, n in n }, in: web)
+    if let surface = container.subviews.compactMap({ $0 as? PDFReadingView }).first,
+       let bitmap = surface.bitmapImageRepForCachingDisplay(in: surface.bounds) {
+        surface.cacheDisplay(in: surface.bounds, to: bitmap)
+        let points = [bitmap.pixelsWide / 4, bitmap.pixelsWide * 3 / 4]
+        let colors = points.compactMap { bitmap.colorAt(x: $0, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB) }
+        check("reading: a rotated crop fills the expected width",
+              colors.count == points.count && colors.allSatisfy { $0.blueComponent > 0.7 && $0.redComponent < 0.2 },
+              "\(colors)")
+    } else {
+        check("reading: a rotated crop has a bitmap", false)
+    }
+    reading.close()
+}
 
 print("\n\(failures == 0 ? "all" : "\(failures) FAILED of the") PDF view checks at \(window.backingScaleFactor)x, \(NSScroller.preferredScrollerStyle == .legacy ? "legacy" : "overlay") scroll bars")
 exit(failures == 0 ? 0 : 1)

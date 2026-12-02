@@ -2369,7 +2369,7 @@ function codeBlock(text, lang, file = false, { wrap: wrapped = false, log = fals
     // most of a second.
     const parts = textParts(code, text, lang, !wrapped);
     afterPaint(() => highlightParts(pre, code, parts));
-  } else if (log && !lang) logText(code, text); else plainText(code, text);
+  } else if (log && !lang) drawLog(pre, code, text, wrapped); else plainText(code, text);
   if (lit) {
     pre.dataset.lang = lang;
     if (text.length <= HIGHLIGHT_NOW) code.replaceChildren(highlighted(text, lang));
@@ -2491,8 +2491,33 @@ function plainText(code, text) {
 const LOG_ERR = /\b(?:FATAL|ERROR|CRITICAL|PANIC|SEVERE|EMERG)\b|\[(?:error|fatal|crit)\]|level=(?:error|fatal)/;
 const LOG_WARN = /\b(?:WARN|WARNING)\b|\[warn(?:ing)?\]|level=warn(?:ing)?/;
 const LOG_TIME = /^\[?(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?|[A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2}|\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)\]?/;
-function logText(code, text) {
+function drawLog(pre, code, text, wrapped) {
   const times = text.length <= HIGHLIGHT_MAX;
+  if (!times || text.length <= HIGHLIGHT_NOW) return logText(code, text, times);
+  const parts = textParts(code, text, null, !wrapped);
+  // A split inside a long line would change how its severity and timestamp are recognized.
+  if (!code.classList.contains('parts')) {
+    code.replaceChildren();
+    return logText(code, text, times);
+  }
+  let next = 0;
+  const step = () => {
+    if (!code.isConnected || pre.classList.contains('text-editing')) return;
+    const start = performance.now();
+    do {
+      const { node, text } = parts[next++];
+      const fragment = document.createDocumentFragment();
+      logText(fragment, text, times);
+      keepAnchor([node], node, () => node.replaceChildren(fragment));
+    } while (next < parts.length && performance.now() - start < HIGHLIGHT_TASK);
+    if (next < parts.length) setTimeout(step, 0);
+    else findAfterDraw();
+  };
+  // Leave one more frame for the plain log to reach the viewer before adding colour.
+  requestAnimationFrame(() => afterPaint(step));
+}
+
+function logText(code, text, times) {
   let plain = '';
   const flush = () => { if (plain) { plainText(code, plain); plain = ''; } };
   for (let at = 0; at < text.length;) {

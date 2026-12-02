@@ -589,7 +589,17 @@ enum FileView {
 
     /// A Markdown document's text, downloaded first when iCloud has evicted it.
     static func readDocument(_ url: URL) throws -> String {
-        try FileTypes.materializing { try String(contentsOf: url, encoding: .utf8) }
+        try FileTypes.materializing {
+            // Preserve a UTF-8 BOM as part of the Markdown source so editing can round-trip its bytes.
+            // A mapped read can generate a file-attribute event and restart the preview's own read.
+            let file = try FileHandle(forReadingFrom: url)
+            defer { try? file.close() }
+            let data = try file.readToEnd() ?? Data()
+            guard let text = String(data: data, encoding: .utf8) else {
+                throw CocoaError(.fileReadInapplicableStringEncoding, userInfo: [NSURLErrorKey: url])
+            }
+            return data.starts(with: [0xEF, 0xBB, 0xBF]) ? String(decoding: data, as: UTF8.self) : text
+        }
     }
 
     /// The info card of a file that could not be read in time: `cloud` when iCloud had it evicted (a download that did not

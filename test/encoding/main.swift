@@ -14,6 +14,9 @@ let cafe = "Café naïve — “quoted” résumé, 25 €\nZoë’s façade, Gr
 let wide = "Hello, wide world: café, 日本語, emoji 🚀\nsecond line\n"
 check("UTF-8 stays UTF-8", TextDecoding.decode(Data(cafe.utf8)) == TextDecoding.Decoded(text: cafe, name: "UTF-8"))
 check("UTF-8 with a BOM: the mark is dropped", decode("utf8-bom.csv") == TextDecoding.Decoded(text: "name,city\nZoë,Zürich\n", name: "UTF-8"))
+check("Markdown source retains the UTF-8 BOM for a byte-for-byte save",
+      (try? FileView.readDocument(fx.appendingPathComponent("utf8-bom.csv"))) == "\u{FEFF}name,city\nZoë,Zürich\n")
+check("Markdown source refuses invalid UTF-8", (try? FileView.readDocument(fx.appendingPathComponent("latin1-cp1252.txt"))) == nil)
 check("Windows-1252: curly quotes, dashes and the euro sign", decode("latin1-cp1252.txt") == TextDecoding.Decoded(text: cafe, name: "Windows-1252"),
       "\(String(describing: decode("latin1-cp1252.txt")))")
 check("ISO Latin-1 reads the same letters", decode("latin1-iso.txt")?.text == "Grüße aus München, ß ä ö ü, Ångström\n", "\(String(describing: decode("latin1-iso.txt")))")

@@ -340,8 +340,10 @@ def main():
         check(waits and all(first[i]['h'] >= 120 and first[i]['svg'] is None for i in waits) and 'painted' in types and types.index('painted') < types.index('rendered'),
               'mermaid: a blank placeholder holds the space from the first paint, and the panel shows before mermaid finishes',
               f"{len(waits)} placeholder samples, heights {sorted({first[i]['h'] for i in waits})}")
+        reduced_motion = page.js("return matchMedia('(prefers-reduced-motion: reduce)').matches")
+        animation = 'none' if reduced_motion else 'mm-in'
         check(svgs and waits and svgs[0] > waits[-1] and all(first[i]['svg'] == final and first[i]['laid'] for i in svgs)
-              and first[svgs[0]]['anim'] == 'mm-in', 'mermaid: revealed only when finished (every SVG seen is the final, laid-out one), with a fade',
+              and first[svgs[0]]['anim'] == animation, 'mermaid: reveals the finished SVG and follows the motion preference',
               f"first svg at {svgs[:1]}, last placeholder at {waits[-1:]}, anim {first[svgs[0]]['anim'] if svgs else None}")
         check(all(x['strays'] == 0 and x['stageOff'] for x in first), "mermaid: its drawing area never reaches the page (off screen, hidden, outside the body's row)")
         motion = page.js("""const out = []; const walk = (rules) => { for (const r of rules) { if (r.cssRules) walk(r.cssRules);
@@ -739,7 +741,7 @@ def main():
           const un = doc.querySelector('a.wikilink.unresolved');
           out.push({ name: 'unresolved wikilink', ...measure(un, getComputedStyle(un).color, [B]) });
           const line = measure(root, 'var(--frame-line)', [B]).ratio, chromeStep = measure(root, 'var(--chrome)', [B]).ratio;
-          return { display: cs.display, border: cs.borderTopWidth + ' ' + cs.borderTopStyle, radius: cs.borderTopLeftRadius, rect: [r.left, r.top, r.right, r.bottom],
+          return { display: cs.display, border: cs.borderTopWidth + ' ' + cs.borderTopStyle, radius: cs.borderTopLeftRadius, rect: [r.left, r.top, document.documentElement.clientWidth - r.right, r.bottom],
             line, chromeStep, pairs: out, shown: ['side-toggle', 'crumbs', 'aa', 'edit'].map(vis),
             titles: ['side-toggle', 'aa', 'edit'].map((id) => document.getElementById(id).title), callouts: doc.querySelectorAll('blockquote.callout').length };"""
         low, bad = [], []
@@ -763,7 +765,7 @@ def main():
         page.cmd('@appearance:light')
         page.apply(theme='apple')
         f = page.js(FRAME)
-        check(f['rect'] == [240, 40, 994, 754] and f['shown'] == [True, True, True, True] and all(f['titles']),
+        check(f['rect'] == [240, 40, 6, 754] and f['shown'] == [True, True, True, True] and all(f['titles']),
               'the page sits right of the sidebar, under the toolbar row; toggle, breadcrumb, Aa and Open are all shown, each with a tooltip',
               json.dumps({k: f[k] for k in ('rect', 'shown', 'titles')}))
         row = page.js("""const ids = ['side-toggle', 'crumbs', 'aa', 'edit']; const r = ids.map((i) => document.getElementById(i).getBoundingClientRect());

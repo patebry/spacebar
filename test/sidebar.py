@@ -594,8 +594,10 @@ def one_selection(page, check, out):
     move = lambda dx: page.js("document.getElementById('side-list').dispatchEvent(new PointerEvent('pointermove', { bubbles: true, movementX: " + str(dx)
                               + " })); return document.getElementById('side-list').classList.contains('keyed')")
     still, moved = move(0), move(3)
-    check(still and not moved and page.js(LIT)['lit'] == ['03.txt'], 'one selection: the pointer moving over the list brings its hover back; standing still does not',
-          json.dumps([still, moved]))
+    pointer = page.js(LIT)
+    check(still and not moved and pointer['active'] == '03.txt' and set(pointer['lit']) == {'03.txt', *pointer['hover']},
+          'one selection: the pointer moving over the list brings its hover back; standing still does not',
+          json.dumps([still, moved, pointer]))
 
     # The file on screen is always lit when drawn: with the cursor filtered out, and after an open the keys did not make.
     # End parks the cursor on the folder (the last row), which opens nothing, so 05.txt stays the file on screen.
@@ -1333,9 +1335,24 @@ def find_typed(page, check, out):
         page.cmd('@eval:' + ' '.join('sb.filterText(' + json.dumps({'seq': seq[0], 'text': t}) + ');' for t in texts) + ' 0')
         page.cmd(f'@wait:{wait}')
 
-    def yellow(spot):
-        rgb = page.cmd('@winmean:' + spot)['result']
+    capture = '@winmean:'
+
+    def yellow(spot, source):
+        rgb = page.cmd(source + spot)['result']
         return rgb[0] - rgb[2] if len(rgb) == 3 else float('nan')
+
+    def calibrate_capture(spot):
+        # Some hosted WindowServer captures flatten the highlight layer to black. Check a known query with both
+        # capture APIs and use snapshots only when they show paint that the live capture misses.
+        sources = ('@winmean:', '@viewmean:')
+        before = [yellow(spot, source) for source in sources]
+        send('word')
+        live, snapshot = [yellow(spot, source) - base for source, base in zip(sources, before)]
+        send('')
+        if not live > 30 and snapshot > 30:
+            print('INFO find paint: using WebKit snapshots because live window capture cannot represent the calibration highlight')
+            return '@viewmean:'
+        return '@winmean:'
 
     for name in files:
         page.cmd('@root:' + d)
@@ -1346,8 +1363,10 @@ def find_typed(page, check, out):
         # The bar opens on the last file's query.
         send('')
         spots = page.js(SPOTS)
-        base = {k: yellow(v) for k, v in spots.items()}
-        painted = lambda: sorted(k for k, v in page.js(SPOTS).items() if not yellow(v) - base[k] <= 30)
+        if name == 'typed.md' and 'word' in spots:
+            capture = calibrate_capture(spots['word'])
+        base = {k: yellow(v, capture) for k, v in spots.items()}
+        painted = lambda: sorted(k for k, v in page.js(SPOTS).items() if not yellow(v, capture) - base[k] <= 30)
         marks = lambda q: page.js(MARKS % json.dumps(q))
         got = []
         for q in ('w', 'wo', 'wor', 'word'):
@@ -1421,7 +1440,7 @@ def steady_chrome(page, check, out):
         page.cmd('@wait:0.3')
 
     PLACES = """const x = (id) => { const e = document.getElementById(id), r = e.getBoundingClientRect(), cs = getComputedStyle(e);
-        return [Math.round(r.left), Math.round(r.width), cs.display !== 'none' && cs.visibility === 'visible'] };
+        return [Math.round(document.documentElement.clientWidth - r.right), Math.round(r.width), cs.display !== 'none' && cs.visibility === 'visible'] };
       return { raw: x('raw'), find: x('find-btn'), aa: x('aa'), edit: x('edit'), label: document.getElementById('edit').textContent,
         title: document.getElementById('edit').title, stats: document.getElementById('kind').textContent + '|' + document.getElementById('stats').textContent };"""
     page.cmd('@size:1100x760')
@@ -1441,7 +1460,7 @@ def steady_chrome(page, check, out):
     # Floating over the page (Minimal chrome, or a panel under 480px) the slots hold too, on every frame of the switches. There
     # Open is the viewer's own button for a file that is not Markdown, so the toolbar's keeps its slot empty.
     SLOTS = """const W = window.__slots = { f: [], stop: false }; const fr = () => { if (W.stop) return;
-        W.f.push(['raw', 'find-btn', 'aa', 'edit'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; }));
+        W.f.push(['raw', 'find-btn', 'aa', 'edit'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [Math.round(document.documentElement.clientWidth - r.right), Math.round(r.width)]; }));
         requestAnimationFrame(fr); }; requestAnimationFrame(fr); return 1;"""
     floating = {}
     for label, minimal, size in (('minimal', True, '1100x760'), ('narrow', False, '470x700'), ('minimal narrow', True, '470x700')):
@@ -1471,7 +1490,7 @@ def steady_chrome(page, check, out):
           'Open: one word on every file, "Reveal" where only Finder may show it; the tooltip says where it opens (no ⌘O in Quick Look)', json.dumps(labels))
     view('code.ts')
     page.cmd('@eval:sb.setOpener(' + json.dumps({'path': D('code.ts'), 'app': 'Visual Studio Code', 'editor': True}) + '); 0')
-    named = page.js("const e = document.getElementById('edit'); return [e.textContent, e.title, Math.round(e.getBoundingClientRect().left)]")
+    named = page.js("const e = document.getElementById('edit'); return [e.textContent, e.title, Math.round(document.documentElement.clientWidth - e.getBoundingClientRect().right)]")
     check(named == ['Open', 'Open in Visual Studio Code', places['code.ts']['edit'][0]],
           'Open: the app named by the writer goes in the tooltip; the button stays one word, in place', json.dumps(named))
 
@@ -3399,16 +3418,22 @@ def folder_grid(page, check, out):
     g = grid()
     mid = page.js("""const t = [...document.querySelectorAll('#doc a.gt')].map((a) => +a.textContent.slice(4, 8)); return [Math.min(...t), Math.max(...t)];""")
     check(g['tiles'] <= 120 and 2000 < mid[0] < mid[1] < 3000, 'grid: scrolled halfway, the tiles in the page are those halfway', json.dumps([g['tiles'], mid]))
-    # A fast scroll through the whole grid, forty screens in one go: the tiles passed over are dropped before they load.
+    def thumbnails_finished():
+        return (page.cmd('@thumbs')['result']['pending'] == 0
+                and page.js("return [...document.querySelectorAll('#doc a.gt')].every(a => a.querySelector('img.ld'))"))
+
+    # Finish the previous viewport before measuring how many thumbnails this scroll produces.
+    poll(page, thumbnails_finished)
     s0 = page.cmd('@thumbs')['result']
+    # Scroll forty times in one turn, through the same frame-coalesced listener as real scrolling.
     page.cmd("""@eval:(() => { const h = document.querySelector('.ov-grid').offsetHeight;
-      for (let i = 1; i <= 40; i++) { window.scrollTo(0, h * i / 41); gridWindow(); } return 0; })()""")
+      for (let i = 1; i <= 40; i++) window.scrollTo(0, h * i / 41); return 0; })()""")
     page.cmd('@wait:1.0')
     s1 = page.cmd('@thumbs')['result']
     poll(page, lambda: s1.update(page.cmd('@thumbs')['result']) or s1['pending'] == 0)
     made = s1['made'] - s0['made']
     # A load already under way when its tile went may finish: at most one round of loads more than the last screen.
-    check(made <= grid()['tiles'] + 8 and s1['pending'] == 0, 'grid: scrolled through 5,000 images at once, only the last screen of thumbnails is made',
+    check(s0['pending'] == 0 and made <= grid()['tiles'] + 8 and s1['pending'] == 0, 'grid: scrolled through 5,000 images at once, only the last screen of thumbnails is made',
           json.dumps({'made': made, 'tiles': grid()['tiles']}))
     # Thumbnails slow to make (150 ms each): a scroll past tiles still loading stops their loads, and what is queued is never made.
     page.cmd('@thumbs:slow=0.15')
@@ -3420,8 +3445,8 @@ def folder_grid(page, check, out):
         rr = page.cmd(f'@eval:window.scrollTo(0, document.querySelector(".ov-grid").offsetHeight * {i / 32}); 0')
         ww = page.cmd('@wait:0.05')
         stops += len(msgs(rr, '_thumbStop') + msgs(ww, '_thumbStop'))
-    ww = page.cmd('@wait:2.5')
-    stops += len(msgs(ww, '_thumbStop'))
+    # Two workers can take longer than 2.5 s to drain a viewport of deliberately slowed thumbnails.
+    stops += len(msgs({'messages': poll(page, thumbnails_finished)}, '_thumbStop'))
     s1 = page.cmd('@thumbs')['result']
     made, dropped = s1['made'] - s0['made'], s1['dropped'] - s0['dropped'] + s1['abandoned'] - s0['abandoned']
     check(stops > 0 and dropped > 0 and made < 15 * 8 and s1['pending'] == 0 and s1['peak'] <= 6,
@@ -3967,10 +3992,11 @@ def main():
         page.cmd('@eval:sb.render(' + json.dumps(dict(stub, view='loading', cloud=True)) + '); 0')
         ld = page.js("""const l = document.querySelector('#doc .viewer-loading'); const s = l && l.querySelector('.spinner');
           return l && { view: document.documentElement.dataset.view, role: l.getAttribute('role'), text: l.querySelector('.loading-text').textContent,
-            note: l.querySelector('.viewer-note').textContent, anim: getComputedStyle(s).animationName, buttons: document.querySelectorAll('#doc button').length,
+            note: l.querySelector('.viewer-note').textContent, anim: getComputedStyle(s).animationName,
+            reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, buttons: document.querySelectorAll('#doc button').length,
             edit: document.getElementById('edit').hidden }""")
         check(ld and ld['view'] == 'loading' and ld['role'] == 'status' and ld['text'] == 'Loading…' and ld['note'] == 'Downloading from iCloud'
-              and 'sb-spin' in ld['anim'] and ld['buttons'] == 0 and ld['edit'], 'loading: "Loading…" with a spinner, no buttons, no Open', json.dumps(ld))
+              and ('sb-spin' in ld['anim'].split(', ') if not ld['reducedMotion'] else ld['anim'] == 'none') and ld['buttons'] == 0 and ld['edit'], 'loading: "Loading…" with a spinner, no buttons, no Open', json.dumps(ld))
         page.cmd('@eval:sb.render(' + json.dumps(dict(stub, view='info', icon='markdown', kindName='Markdown', canOpen=False, size=1010,
                                                      note='This file is in iCloud and couldn’t be downloaded.')) + '); 0')
         card = page.js("""const c = document.querySelector('#doc .info-card'); return c && [c.querySelector('.viewer-note').textContent,

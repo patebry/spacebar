@@ -155,7 +155,8 @@ struct Case {
 }
 func size(_ file: String) -> Int { (try? FileManager.default.attributesOfItem(atPath: files.appendingPathComponent(file).path)[.size] as? Int) ?? -1 }
 /// The Markdown file's text as the page must hold it: CRLF made LF, its byte order mark kept (UTF-16 units, then the first).
-let markdown = (try? String(contentsOf: files.appendingPathComponent("notes/big.md"), encoding: .utf8)).map { $0.replacingOccurrences(of: "\r\n", with: "\n") } ?? ""
+let markdownBytes = try! Data(contentsOf: files.appendingPathComponent("notes/big.md"))
+let markdown = String(decoding: markdownBytes, as: UTF8.self).replacingOccurrences(of: "\r\n", with: "\n")
 let rowCount = "(() => { const h = (document.getElementById('kind') || {}).textContent || ''; const m = h.match(/([\\d,]+) rows/); return m ? +m[1].replace(/,/g, '') : 0; })()"
 let cases: [Case] = [
     Case(name: "CSV 16 MB", file: "big-16mb.csv", up: "!!document.querySelector('#doc table.csv tbody tr:not(.pad) td')", check: "String(\(rowCount) > 300000)", expect: "true"),

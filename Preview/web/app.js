@@ -972,6 +972,14 @@ function sourceOffset(block, src, x, y) {
   return i;
 }
 
+/** The horizontal bounds of the editor's text, inside padding and the visible viewport. */
+function editorTextEdges(el, rect) {
+  const style = getComputedStyle(el);
+  const left = rect.left + parseFloat(style.paddingLeft);
+  const right = rect.right - parseFloat(style.paddingRight);
+  return [Math.max(left, 0), Math.min(right, document.documentElement.clientWidth)];
+}
+
 /** Offset in the edit buffer under a point in the editor, which shows the buffer verbatim plus a caret marker; `miss` where the
  *  point is on no text of the editor. */
 function editorOffset(el, x, y, miss = editing.text.length) {
@@ -1059,7 +1067,8 @@ function verticalMove(m) {
       // The line must be on screen to find the text on it.
       const at = er.top + ty, d = at - lh < top ? at - lh - top : at + lh > bottom ? at + lh - bottom : 0;
       if (d) { window.scrollBy({ top: d, behavior: 'instant' }); er = el.getBoundingClientRect(); }
-      to = editorOffset(el, Math.min(Math.max(er.left + x, er.left + 1), er.right - 1), er.top + ty, null);
+      const [left, right] = editorTextEdges(el, er);
+      to = editorOffset(el, Math.min(Math.max(er.left + x, left + 1), right - 1), er.top + ty, null);
       if (to === null) return null;
       // Past the end of a line wrapped at a space the point is after the space, at the start of the next line; the caret stays
       // before it, on this one. A word broken across lines has no such place.
@@ -3326,7 +3335,13 @@ const refit = () => {
 window.addEventListener('resize', refit);
 // The stage also narrows with the sidebar (shown, hidden, its edge dragged) when the window does not change.
 let stageW = 0;
-const stageObserver = new ResizeObserver((es) => { const w = es[es.length - 1].contentRect.width; if (w !== stageW) { stageW = w; refit(); } });
+const stageObserver = new ResizeObserver((entries) => {
+  const width = entries[entries.length - 1].contentRect.width;
+  if (width === stageW) return;
+  stageW = width;
+  // Refitting changes the observed stage's height.
+  requestAnimationFrame(refit);
+});
 
 // An archive's listing (sent by the extension from the writer's bsdtar) as a tree of folders and files, built from text nodes.
 const ARCHIVE_ALL_OPEN = 300;
@@ -4045,7 +4060,8 @@ function gridFirstRow() {
   post({ type: 'log', msg: `grid first row ${Math.round(performance.now() - grid.t0)}ms (${row.length} thumbnails)` });
 }
 
-const gridObserver = new ResizeObserver(() => gridLayout());
+// Changing the grid height can change the viewport width when scrollbars take up space.
+const gridObserver = new ResizeObserver(() => requestAnimationFrame(gridLayout));
 // A taller window shows more rows at the same width, which the observer does not see.
 window.addEventListener('resize', () => { if (gridShown()) { grid.win = ''; gridWindow(); } });
 let gridScrollQueued = false;
@@ -6148,7 +6164,8 @@ function dragOffset(el, x, y) {
   if (y < r.top && r.top >= top) return 0;
   if (y >= r.bottom && r.bottom <= bottom) return editing.text.length;
   const g = el.matches('pre') && el.parentElement.querySelector(':scope > .gutter');
-  const left = Math.max(r.left, g ? g.getBoundingClientRect().right : 0, 0), right = Math.min(r.right, window.innerWidth);
+  const [textLeft, right] = editorTextEdges(el, r);
+  const left = g ? Math.max(textLeft, g.getBoundingClientRect().right) : textLeft;
   return editorOffset(el, Math.min(Math.max(x, left + 1), right - 1), Math.min(Math.max(y, Math.max(r.top, top) + 1), Math.min(r.bottom, bottom) - 1), null);
 }
 

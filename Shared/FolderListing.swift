@@ -591,7 +591,10 @@ enum FileView {
     static func readDocument(_ url: URL) throws -> String {
         try FileTypes.materializing {
             // Preserve a UTF-8 BOM as part of the Markdown source so editing can round-trip its bytes.
-            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            // A mapped read can generate a file-attribute event and restart the preview's own read.
+            let file = try FileHandle(forReadingFrom: url)
+            defer { try? file.close() }
+            let data = try file.readToEnd() ?? Data()
             guard let text = String(data: data, encoding: .utf8) else {
                 throw CocoaError(.fileReadInapplicableStringEncoding, userInfo: [NSURLErrorKey: url])
             }

@@ -3335,7 +3335,13 @@ const refit = () => {
 window.addEventListener('resize', refit);
 // The stage also narrows with the sidebar (shown, hidden, its edge dragged) when the window does not change.
 let stageW = 0;
-const stageObserver = new ResizeObserver((es) => { const w = es[es.length - 1].contentRect.width; if (w !== stageW) { stageW = w; refit(); } });
+const stageObserver = new ResizeObserver((entries) => {
+  const width = entries[entries.length - 1].contentRect.width;
+  if (width === stageW) return;
+  stageW = width;
+  // Refitting changes the observed stage's height.
+  requestAnimationFrame(refit);
+});
 
 // An archive's listing (sent by the extension from the writer's bsdtar) as a tree of folders and files, built from text nodes.
 const ARCHIVE_ALL_OPEN = 300;

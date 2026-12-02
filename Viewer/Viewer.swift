@@ -624,7 +624,8 @@ final class Viewer: NSObject, SpacebarViewerProtocol {
         let any = windows.contains { $0.open || $0.request != 0 }
         // The last window closed while the viewer was active: the app behind it, Finder usually, gets the keyboard back.
         if !any, NSApp.isActive { NSApp.hide(nil) }
-        NSApp.setActivationPolicy(any ? .regular : .accessory)
+        // Parked test windows keep the harness out of the Dock.
+        if Self.parkedFrame == nil { NSApp.setActivationPolicy(any ? .regular : .accessory) }
         if any { idle?.cancel() } else { armIdle() }
         // Soon after the window it was for has drawn, so a second Space comes to a loaded page; only when none is left.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in

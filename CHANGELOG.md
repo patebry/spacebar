@@ -6,6 +6,7 @@ Each release's notes on GitHub also list its commits. This file keeps what chang
 
 - **Text editor selection at line edges.** Dragging past the left edge selects the start of that line, and the down arrow can reach
   the end of the next line when a long word wraps.
+- **Markdown edits preserve the original UTF-8 byte order mark** on macOS versions that strip it when reading text.
 
 ## 0.5
 

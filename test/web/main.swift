@@ -17,6 +17,7 @@
 //   @shot:<path.png>   WKWebView.takeSnapshot of the visible view
 //   @wait:<seconds>
 //   @pixel:<x>,<y>     the snapshot's colour at that point of the view, as [r, g, b]
+//   @winmean:<x>,<y>,<w>,<h> / @viewmean:…   mean RGB from the last window paint / a fresh web-view snapshot
 //   @nativeclick:<selector>   a real mouse click (NSEvent down/up sent to the harness's own window) at the element's corner
 //   @nativedrag:<selector>,<dx>   a real mouse drag in the harness's own window: down in the element, moves in steps, up
 //   @nativepinch:<selector>,<by>  a trackpad pinch at the element's middle, five steps of <by> (0.1: a tenth larger), and
@@ -754,20 +755,29 @@ func run(_ cmd: String) -> String {
            let png = NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:]), (try? png.write(to: URL(fileURLWithPath: arg))) != nil {
             result = "\(img.width)x\(img.height)"
         } else { result = "failed" }
-    case "@winmean":
-        // The mean colour of x,y,w,h (points from the top left) as the window last painted it: a snapshot draws the page afresh,
-        // so only this sees paint WebKit failed to invalidate.
-        spin(0.2)
+    case "@winmean", "@viewmean":
+        // Mean colour of x,y,w,h in points from the top left. A window capture can see paint WebKit failed to invalidate.
+        // A view snapshot draws afresh, for runners whose window capture cannot represent a painted highlight.
         let p = arg.split(separator: ",").compactMap { Double($0) }
         var rgb: [Int] = []
-        var img: CGImage?
-        // The window server now and then has no image of the window yet.
-        for _ in 0..<10 where img == nil {
-            img = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming])
-            if img == nil { spin(0.1) }
+        var rep: NSBitmapImageRep?
+        if name == "@winmean" {
+            spin(0.2)
+            for _ in 0..<10 where rep == nil {
+                if let img = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming]) {
+                    rep = NSBitmapImageRep(cgImage: img)
+                } else { spin(0.1) }
+            }
+        } else {
+            var done = false
+            web.takeSnapshot(with: nil) { image, _ in
+                if let tiff = image?.tiffRepresentation { rep = NSBitmapImageRep(data: tiff) }
+                done = true
+            }
+            spin(5) { done }
         }
-        if p.count == 4, p[2] > 0, p[3] > 0, let img {
-            let rep = NSBitmapImageRep(cgImage: img), s = Double(rep.pixelsWide) / window.frame.width
+        if p.count == 4, p[2] > 0, p[3] > 0, let rep {
+            let s = Double(rep.pixelsWide) / (name == "@winmean" ? window.frame.width : web.bounds.width)
             var sum = [0.0, 0.0, 0.0], n = 0.0
             for y in Int(p[1] * s)..<Int((p[1] + p[3]) * s) where y >= 0 && y < rep.pixelsHigh {
                 for x in Int(p[0] * s)..<Int((p[0] + p[2]) * s) where x >= 0 && x < rep.pixelsWide {

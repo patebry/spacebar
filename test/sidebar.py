@@ -1335,9 +1335,28 @@ def find_typed(page, check, out):
         page.cmd('@eval:' + ' '.join('sb.filterText(' + json.dumps({'seq': seq[0], 'text': t}) + ');' for t in texts) + ' 0')
         page.cmd(f'@wait:{wait}')
 
-    def yellow(spot):
-        rgb = page.cmd('@winmean:' + spot)['result']
+    capture = '@winmean:'
+
+    def yellow(spot, source):
+        rgb = page.cmd(source + spot)['result']
         return rgb[0] - rgb[2] if len(rgb) == 3 else float('nan')
+
+    def calibrate_capture(spot):
+        # Register a known highlight directly. Some hosted WindowServer captures flatten its layer to black even though
+        # WebKit draws it correctly. Use snapshots there and keep testing the live surface wherever it represents the paint.
+        sources = ('@winmean:', '@viewmean:')
+        before = [yellow(spot, source) for source in sources]
+        page.js("""const n = document.querySelector('#doc p').firstChild, start = n.data.indexOf('word'), r = document.createRange();
+          r.setStart(n, start); r.setEnd(n, start + 4);
+          window.__paintProbe = new Highlight(r); CSS.highlights.set('sb-find-cur', window.__paintProbe); return 0;""")
+        page.cmd('@wait:0.2')
+        live, snapshot = [yellow(spot, source) - base for source, base in zip(sources, before)]
+        page.cmd("@eval:__paintProbe.clear(); CSS.highlights.delete('sb-find-cur'); delete window.__paintProbe; 0")
+        page.cmd('@wait:0.2')
+        if not live > 30 and snapshot > 30:
+            print('INFO find paint: using WebKit snapshots because live window capture cannot represent the calibration highlight')
+            return '@viewmean:'
+        return '@winmean:'
 
     for name in files:
         page.cmd('@root:' + d)
@@ -1348,8 +1367,10 @@ def find_typed(page, check, out):
         # The bar opens on the last file's query.
         send('')
         spots = page.js(SPOTS)
-        base = {k: yellow(v) for k, v in spots.items()}
-        painted = lambda: sorted(k for k, v in page.js(SPOTS).items() if not yellow(v) - base[k] <= 30)
+        if name == 'typed.md' and 'word' in spots:
+            capture = calibrate_capture(spots['word'])
+        base = {k: yellow(v, capture) for k, v in spots.items()}
+        painted = lambda: sorted(k for k, v in page.js(SPOTS).items() if not yellow(v, capture) - base[k] <= 30)
         marks = lambda q: page.js(MARKS % json.dumps(q))
         got = []
         for q in ('w', 'wo', 'wor', 'word'):

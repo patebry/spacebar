@@ -46,6 +46,7 @@ claim com.apple.rez-source
 
 # Data and configuration
 claim public.json
+claim public.ndjson
 claim public.geojson
 claim public.yaml
 claim public.xml
@@ -111,6 +112,8 @@ declare ipynb public.json Jupyter notebook
 declare har public.json HTTP archive
 declare webmanifest public.json Web app manifest
 declare jsonc,json5 public.plain-text JSON with comments
+# Keep the NDJSON import for macOS versions without public.ndjson.
+declare jsonl,ndjson public.plain-text JSON Lines
 declare xsd public.xml XML schema
 declare xsl public.xml XSL stylesheet
 

@@ -105,11 +105,14 @@ utf16.append("\"greeting\" = \"Hello\";\n".data(using: .utf16LittleEndian)!)
 let textFiles = [touch("Localizable.strings", utf16), touch("project.pbxproj", Data("// !$*UTF8*$!\n{ archiveVersion = 1; }\n".utf8)),
                  touch("user.pbxuser", Data("{ }\n".utf8)), touch("list.m3u", Data("#EXTM3U\nsong.mp3\n".utf8)),
                  touch("list.pls", Data("[playlist]\nFile1=song.mp3\n".utf8)), touch("crash.ips", Data("{\"app_name\":\"x\"}\n".utf8)),
-                 touch("rows.ndjson", Data("{\"a\":1}\n".utf8)), touch("captions.scc", Data("Scenarist_SCC V1.0\n".utf8)),
+                 touch("captions.scc", Data("Scenarist_SCC V1.0\n".utf8)),
                  touch("sheet.slk", Data("ID;P\nE\n".utf8)), touch("event.vcs", Data("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n".utf8))]
 let textLeaked = textFiles.filter { FileTypes.appleQuickLookType($0) != nil || payload($0)["view"] as? String != "text" }
 check("text files of no kind of spacebar's own (.strings, .pbxproj, playlists, crash reports, captions) are shown as text (\(textFiles.count))",
       textLeaked.isEmpty, textLeaked.map { "\(($0 as NSString).lastPathComponent)=\(FileTypes.appleQuickLookType($0) ?? "nil")/\(payload($0)["view"] ?? "nil")" }.joined(separator: " "))
+let jsonLines = ["jsonl", "ndjson"].map { touch("rows.\($0)", Data("{\"a\":1}\n{\"a\":2}\n".utf8)) }
+check("JSON Lines uses the JSON view and stays off Apple's preview",
+      jsonLines.allSatisfy { FileTypes.appleQuickLookType($0) == nil && payload($0)["view"] as? String == "json" })
 check("a UTF-16 .strings file is decoded", (payload(textFiles[0])["text"] as? String)?.contains("\"greeting\" = \"Hello\"") == true)
 check("the rule refuses public.text, public.plain-text and Xcode's strings type even without a file",
       ["public.text", "public.plain-text", "com.apple.xcode.strings-text", "public.utf16-plain-text"].compactMap(UTType.init)

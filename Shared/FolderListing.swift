@@ -35,7 +35,7 @@ enum FileTypes {
     /// missing (RAW, PSD, EXR, TGA, JPEG 2000, ICNS) or unreliable (HEIC, AVIF and TIFF, above all on macOS 13).
     static let nativeImageExtensions: Set<String> = ["heic", "heif", "avif", "tif", "tiff", "dng", "cr2", "cr3", "nef", "arw", "orf", "raf", "rw2",
                                                      "psd", "exr", "tga", "jp2", "icns"]
-    static let jsonExtensions: Set<String> = ["json", "geojson", "jsonc", "json5", "webmanifest", "har", "ipynb"]
+    static let jsonExtensions: Set<String> = ["json", "geojson", "jsonc", "json5", "jsonl", "ndjson", "webmanifest", "har", "ipynb"]
     static let csvExtensions: Set<String> = ["csv", "tsv"]
     /// Drawn natively from AppKit's RTF reader. `.rtfd` is a package (a folder) or, flattened, a single file.
     static let richTextExtensions: Set<String> = ["rtf", "rtfd"]

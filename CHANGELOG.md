@@ -2,6 +2,10 @@
 
 Each release's notes on GitHub also list its commits. This file keeps what changed for someone using spacebar.
 
+## Unreleased
+
+- **Preview JSON Lines files** (`.jsonl` and `.ndjson`) as an expandable tree. Raw shows the original text, and a malformed record is flagged by line and column.
+
 ## 0.5
 
 ### Windows that stay

@@ -27,7 +27,7 @@ ROUTES = '''net.daringfireball.markdown public.markdown md.spacebar.qlmanage
   public.zsh-script public.ksh-script com.apple.terminal.shell-script public.c-source public.c-header public.c-plus-plus-source
   public.c-plus-plus-header public.objective-c-source public.objective-c-plus-plus-source com.sun.java-source com.netscape.javascript-source
   com.microsoft.typescript public.css public.make-source public.patch-file public.protobuf-source com.apple.applescript.text com.apple.rez-source
-  public.json public.geojson public.yaml public.xml com.apple.property-list public.tab-separated-values-text com.apple.log org.w3.webvtt
+  public.json public.ndjson public.geojson public.yaml public.xml com.apple.property-list public.tab-separated-values-text com.apple.log org.w3.webvtt
   public.zip-archive public.tar-archive org.gnu.gnu-zip-archive org.gnu.gnu-zip-tar-archive public.bzip2-archive org.tukaani.xz-archive
   public.tar-bzip2-archive org.tukaani.tar-xz-archive org.7-zip.7-zip-archive com.apple.disk-image-udif public.data'''.split()
 # Apple previews these itself (or nothing routes them); a claim would be dead weight or, for a parent, meaningless.
@@ -37,7 +37,7 @@ APPLE = '''public.plain-text public.text public.html public.xhtml public.comma-s
   public.mpeg-2-transport-stream public.avchd-mpeg-2-transport-stream public.disk-image org.matroska.mkv com.adobe.flash.video
   org.webmproject.webm public.source-code public.script public.archive public.content public.item com.apple.logic.exs'''.split()
 UNDECLARED = '''adoc asciidoc bat bib cfg cjs clj cmake conf cs csr cts dart diz dockerignore editorconfig env erl err ex example fish gitattributes
-  gitignore gitmodules go gql gradle graphql groovy har hcl hs ini ipynb json5 jsonc jsx kt kts less lock lua nfo nim npmrc nvmrc org
+  gitignore gitmodules go gql gradle graphql groovy har hcl hs ini ipynb json5 jsonc jsonl ndjson jsx kt kts less lock lua nfo nim npmrc nvmrc org
   properties ps1 pyi rar rs rst sample sass scala scss sql srt sum svelte tex toml tf vb vue wat webmanifest xsd xsl zig zst tzst dockerfile'''.split()
 # Other tools own these for binary files (a.out, Go's go.mod is text but .mod is also a tracker module): never declared.
 NOT_DECLARED = ['out', 'mod']
@@ -72,6 +72,9 @@ confs = {d['UTTypeIdentifier']: d['UTTypeConformsTo'] for d in ours}
 check(confs.get('md.spacebar.type.ipynb') == ['public.json'] and confs.get('md.spacebar.type.toml') == ['public.plain-text']
       and confs.get('md.spacebar.type.rar') == ['public.archive'] and confs.get('md.spacebar.type.go') == ['public.source-code'],
       'ipynb is JSON, TOML plain text, RAR an archive, Go source code', confs)
+check(any(d['UTTypeIdentifier'] == 'md.spacebar.type.jsonl' and d['UTTypeConformsTo'] == ['public.plain-text']
+          and d['UTTypeTagSpecification']['public.filename-extension'] == ['jsonl', 'ndjson'] for d in ours),
+      'JSON Lines declares both extensions as plain text')
 unclaimed = [d['UTTypeIdentifier'] for d in ours if d['UTTypeIdentifier'] not in claims]
 check(not unclaimed, f'appex claims every declared type ({len(ours)})', unclaimed)
 check(set(claims) == set(ROUTES) | {d['UTTypeIdentifier'] for d in ours}, 'appex claims nothing else', sorted(set(claims) - set(ROUTES) - set(confs)))

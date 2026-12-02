@@ -1342,17 +1342,13 @@ def find_typed(page, check, out):
         return rgb[0] - rgb[2] if len(rgb) == 3 else float('nan')
 
     def calibrate_capture(spot):
-        # Register a known highlight directly. Some hosted WindowServer captures flatten its layer to black even though
-        # WebKit draws it correctly. Use snapshots there and keep testing the live surface wherever it represents the paint.
+        # Some hosted WindowServer captures flatten the highlight layer to black. Check a known query with both
+        # capture APIs and use snapshots only when they show paint that the live capture misses.
         sources = ('@winmean:', '@viewmean:')
         before = [yellow(spot, source) for source in sources]
-        page.js("""const n = document.querySelector('#doc p').firstChild, start = n.data.indexOf('word'), r = document.createRange();
-          r.setStart(n, start); r.setEnd(n, start + 4);
-          window.__paintProbe = new Highlight(r); CSS.highlights.set('sb-find-cur', window.__paintProbe); return 0;""")
-        page.cmd('@wait:0.2')
+        send('word')
         live, snapshot = [yellow(spot, source) - base for source, base in zip(sources, before)]
-        page.cmd("@eval:__paintProbe.clear(); CSS.highlights.delete('sb-find-cur'); delete window.__paintProbe; 0")
-        page.cmd('@wait:0.2')
+        send('')
         if not live > 30 and snapshot > 30:
             print('INFO find paint: using WebKit snapshots because live window capture cannot represent the calibration highlight')
             return '@viewmean:'

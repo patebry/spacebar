@@ -1308,6 +1308,9 @@ function syncEditPill() {
 
 // JSON as typed: where it stops being JSON, said quietly above the text. It is saved either way.
 const strictJSON = (p) => p.view === 'json' && !/\.(jsonc|json5)$/i.test(p.name || '');
+const isJSONLines = (p) => /\.(jsonl|ndjson)$/i.test(p.name || '');
+const blankJSONLine = (line) => /^[ \t\r]*$/.test(line);
+const jsonFormat = (p) => isJSONLines(p) ? 'JSON Lines' : 'JSON';
 let jsonCheckTimer = 0;
 
 function jsonCheckSoon() {
@@ -1316,11 +1319,11 @@ function jsonCheckSoon() {
   jsonCheckTimer = setTimeout(() => {
     const box = document.querySelector('#doc .viewer-json');
     if (!box || !editing || !editing.whole) return;
-    const at = jsonErrorAt(editing.text);
+    const at = isJSONLines(current) ? parseJSONLines(editing.text).at : jsonErrorAt(editing.text);
     let n = box.querySelector('.json-warn');
     if (at === null) { if (n) n.remove(); return; }
     if (!n) { n = note(''); n.classList.add('json-warn'); box.querySelector('.viewer-head').after(n); }
-    n.textContent = `Invalid JSON at ${jsonWhere(editing.text, at)}. It is saved as typed.`;
+    n.textContent = `Invalid ${jsonFormat(current)} at ${jsonWhere(editing.text, at)}. It is saved as typed.`;
   }, 150);
 }
 
@@ -2276,7 +2279,7 @@ const LANG_NAMES = { javascript: 'JavaScript', typescript: 'TypeScript', python:
   makefile: 'Makefile', vbnet: 'Visual Basic', wasm: 'WebAssembly text', dockerfile: 'Dockerfile', scala: 'Scala', nginx: 'nginx configuration',
   hcl: 'Terraform' };
 const EXT_NAMES = { toml: 'TOML', plist: 'Property list', vue: 'Vue', svelte: 'Svelte', groovy: 'Groovy', gradle: 'Gradle', geojson: 'GeoJSON',
-  ipynb: 'Jupyter notebook', jsonc: 'JSON with comments', json5: 'JSON5', tsv: 'TSV', log: 'Log', out: 'Log', err: 'Log', hcl: 'HCL' };
+  ipynb: 'Jupyter notebook', jsonc: 'JSON with comments', json5: 'JSON5', jsonl: 'JSON Lines', ndjson: 'JSON Lines', tsv: 'TSV', log: 'Log', out: 'Log', err: 'Log', hcl: 'HCL' };
 function kindLabel(p) {
   if (isMarkdown(p)) return 'Markdown';
   const name = p.kindName || '';
@@ -2523,18 +2526,40 @@ const ptrKey = (k) => String(k).replace(/~/g, '~0').replace(/\//g, '~1');
 const isBranch = (v) => v !== null && typeof v === 'object';
 const branchSize = (v) => (Array.isArray(v) ? v.length : Object.keys(v).length);
 
+// Parse each record on its own, keeping the original offset for a warning in Raw.
+function parseJSONLines(text) {
+  const value = [];
+  for (let start = 0; start < text.length;) {
+    const next = text.indexOf('\n', start);
+    const end = next < 0 ? text.length : next;
+    const line = text.slice(start, end);
+    if (!blankJSONLine(line)) {
+      try { value.push(JSON.parse(line)); }
+      catch { return { at: start + jsonErrorAt(line) }; }
+    }
+    start = end + 1;
+  }
+  return { value, at: null };
+}
+
 function jsonModel(p) {
   if (jsonState && jsonState.p === p) return jsonState;
-  let value, ok = false;
-  if (!p.truncated) {
+  let value, at = null, ok = false;
+  if (!p.truncated && isJSONLines(p)) {
+    ({ value, at } = parseJSONLines(p.text));
+    ok = at === null;
+  } else if (!p.truncated) {
     try { value = JSON.parse(strictJSON(p) ? p.text : jsonLoose(p.text)); ok = true; } catch (e) { ok = false; }
   }
   const nb = ok && /\.ipynb$/i.test(p.name || '') && isBranch(value) && Array.isArray(value.cells);
   // One view: a notebook as its cells, an object or array as the tree; anything else is its text. Raw is the toolbar's toggle.
   const mode = nb ? 'notebook' : ok && isBranch(value) ? 'tree' : 'text';
   const same = jsonState && jsonState.p.path === p.path;
-  jsonState = { p, value, ok, nb, mode, open: same ? jsonState.open : new Set(), more: same ? jsonState.more : new Map() };
-  if (!same && mode === 'tree') jsonOpenLevels(jsonState, JSON_AUTO_ROWS);
+  jsonState = { p, value, at, ok, nb, mode, open: same ? jsonState.open : new Set(), more: same ? jsonState.more : new Map() };
+  if (!same && mode === 'tree') {
+    if (isJSONLines(p)) jsonState.open.add('');
+    jsonOpenLevels(jsonState, JSON_AUTO_ROWS);
+  }
   return jsonState;
 }
 
@@ -2611,8 +2636,9 @@ function jsonView(p) {
   const t = truncNote(p, ', as text');
   if (t) box.append(t);
   if (!m.ok && !p.truncated) {
-    const at = strictJSON(p) ? jsonErrorAt(p.text) : null;
-    const n = note(at === null ? 'Not valid JSON: shown as is.' : `Not valid JSON at ${jsonWhere(p.text, at)}: shown as is.`);
+    const at = isJSONLines(p) ? m.at : strictJSON(p) ? jsonErrorAt(p.text) : null;
+    const format = jsonFormat(p);
+    const n = note(at === null ? `Not valid ${format}: shown as is.` : `Not valid ${format} at ${jsonWhere(p.text, at)}: shown as is.`);
     n.classList.add('json-warn');
     box.append(n);
   }
@@ -2627,7 +2653,7 @@ function jsonView(p) {
 function jsonTree(m) {
   const tree = el('div', 'json-tree');
   tree.setAttribute('role', 'tree');
-  tree.setAttribute('aria-label', 'JSON');
+  tree.setAttribute('aria-label', jsonFormat(m.p));
   const rows = [];
   const stack = [{ ptr: '', key: null, v: m.value, depth: 0 }];
   while (stack.length) {
@@ -3437,7 +3463,7 @@ let entryBlob = null;
 let renderSeq = 0;
 
 const ARC_ICONS = [[/\.(md|markdown|mdown|mkd|mkdn)$/i, 'markdown'], [/\.(png|jpe?g|gif|webp|bmp|ico|heic|heif|avif|tiff?|svg)$/i, 'image'],
-  [/\.(json|geojson|csv|tsv|ipynb)$/i, 'data'], [/\.(zip|tar|gz|tgz|bz2|tbz2?|xz|txz|7z|rar|zst|tzst)$/i, 'archive'],
+  [/\.(json|jsonl|ndjson|geojson|csv|tsv|ipynb)$/i, 'data'], [/\.(zip|tar|gz|tgz|bz2|tbz2?|xz|txz|7z|rar|zst|tzst)$/i, 'archive'],
   [/\.(txt|text|log|rst|adoc|org)$/i, 'text'], [/\.(js|mjs|ts|tsx|jsx|py|rb|go|rs|swift|sh|c|h|m|cpp|java|kt|cs|css|scss|html?|xml|ya?ml|toml|ini|sql|php|lua)$/i, 'code'],
   [/\.pdf$/i, 'pdf']];
 const arcIcon = (name) => (ARC_ICONS.find(([re]) => re.test(name)) || [null, 'other'])[1];
@@ -5414,9 +5440,24 @@ function jsonLines(t) {
 }
 /** The drawn rows of a JSON tree, or a notebook's cells, with their source lines, in document order. */
 function jsonParts() {
+  const rows = [...$('doc').querySelectorAll('.json-tree > .jt-row[data-ptr], .notebook > .nb-cell[data-ptr]')];
+  if (isJSONLines(current)) {
+    // Drawn rows are in order; scan only through the last visible record, and let its children share its line.
+    let index = -1, line = -1, start = 0;
+    return rows.map((e) => {
+      const record = e.dataset.ptr.split('/', 2)[1];
+      if (record === undefined) return [e, 0];
+      while (index < Number(record) && start < current.text.length) {
+        const next = current.text.indexOf('\n', start), end = next < 0 ? current.text.length : next;
+        if (!blankJSONLine(current.text.slice(start, end))) index++;
+        start = end + 1;
+        line++;
+      }
+      return [e, line];
+    });
+  }
   const lines = jsonLines(current.text);
-  return [...$('doc').querySelectorAll('.json-tree > .jt-row[data-ptr], .notebook > .nb-cell[data-ptr]')]
-    .map((e) => [e, lines.get(e.dataset.ptr)]).filter(([, l]) => l !== undefined);
+  return rows.map((e) => [e, lines.get(e.dataset.ptr)]).filter(([, l]) => l !== undefined);
 }
 /** The line at the top of a JSON file's tree, notebook or Raw view, as a source line and where it is drawn. The tree scrolls in
  *  its own box: its top row is the one at the top of that box. */

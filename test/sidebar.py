@@ -12,6 +12,7 @@ document-start state, the toggle and its persistence, the message gate, and that
 popover, themes and narrow panels still work with the sidebar open or collapsed, and the native PDF view: laid over the page's
 PDF area, following the sidebar and the panel, and torn down cleanly. A sandboxed copy of the harness, signed with the
 extension's entitlements, shows that a PDF and an image render under the extension's sandbox."""
+from pathlib import Path
 import base64, json, os, plistlib, random, re, shutil, struct, subprocess, sys, tempfile, time, urllib.parse, wave, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from webthemes import Page, ROOT, THEMES, HELPERS, TASK_NAMES, click
@@ -356,6 +357,47 @@ def text_editing(page, check, out, view, T):
           'JSON: Raw again ends the edit and shows the tree of the edited text', json.dumps([types(r), tr])[:300])
     r = click(page, '#doc .json-tree .jt-row')
     check(not asked(r, 'data.json'), 'JSON: the tree is not the file, and a click on it edits nothing')
+
+    lines = '{"event":"started"}\r\n \t\r\nnull\r\n[1,2]\r\n42'
+    rows = "return [...document.querySelectorAll('#doc .json-tree > .jt-row')].map(r => r.textContent)"
+    for n in ('events.jsonl', 'events.NDJSON'):
+        Path(E(n)).write_bytes(lines.encode())
+        view(E(n), root=d)
+        tr = page.js(rows)
+        check(all(any(value in row for row in tr) for value in ('started', 'null', '42')) and len(tr) == 8,
+              f'{n}: records in one tree, including scalars; blank lines are skipped', json.dumps(tr))
+        positions = page.js("return jsonParts().map(([, line]) => line)")
+        check(positions == [0, 0, 0, 2, 3, 3, 3, 4], f'{n}: tree rows map back to their physical lines in Raw', positions)
+        page.cmd('@nativeclick:#raw')
+        raw = page.js("return document.querySelector('#doc pre.code')?.textContent")
+        check(raw == lines.replace('\r\n', '\n'), f'{n}: Raw retains the original records', repr(raw))
+        r = click(page, '#doc pre.code')
+        edited = raw.replace('42', '43')
+        res = typ(edited, len(edited))
+        check(asked(r, n) and res == 'saved' and Path(E(n)).read_bytes() == edited.replace('\n', '\r\n').encode(),
+              f'{n}: editing Raw preserves CRLF on disk')
+        page.cmd('@nativeclick:#raw')
+        check(any('43' in row for row in page.js(rows)), f'{n}: returning from Raw shows the edited record')
+
+    n = 'invalid.jsonl'
+    bad = '{"event":"started"}\n\n{"a": }\n'
+    Path(E(n)).write_text(bad)
+    view(E(n), root=d)
+    warning = "return document.querySelector('#doc .json-warn')?.textContent"
+    check(page.js(warning) == 'Not valid JSON Lines at line 3, column 7: shown as is.'
+          and page.js("return document.querySelector('#doc pre.code')?.textContent") == bad,
+          'JSON Lines: a malformed record shows the source and its physical line and column')
+    r = click(page, '#doc pre.code')
+    bad = 'true\n\nfalse false\n'
+    res = typ(bad, 14)
+    page.cmd('@wait:0.4')
+    check(asked(r, n) and res == 'saved' and Path(E(n)).read_text() == bad
+          and page.js(warning) == 'Invalid JSON Lines at line 3, column 7. It is saved as typed.',
+          'JSON Lines: Raw saves exactly as typed and checks each line for a single value')
+    typ('true\nfalse\n', 10)
+    page.cmd('@wait:0.4')
+    check(page.js(warning) is None, 'JSON Lines: fixing the record clears the warning')
+    end()
 
     view(E('table.csv'), root=d)
     page.cmd('@nativeclick:#raw')

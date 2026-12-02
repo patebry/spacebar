@@ -32,7 +32,7 @@ Guides: [Markdown in Quick Look](https://spacebar.patebryant.com/quick-look-mark
 
 ### What Space opens in spacebar
 
-In Finder, Space opens spacebar for Markdown, folders, code and scripts, JSON, YAML, XML, TOML, property lists, logs,
+In Finder, Space opens spacebar for Markdown, folders, code and scripts, JSON, JSON Lines, YAML, XML, TOML, property lists, logs,
 archives, disk images (`.dmg`), and files with no extension (a `Dockerfile`, a `CHANGELOG`, a dotfile). The full list is
 [`scripts/quicklook-types.txt`](scripts/quicklook-types.txt).
 
@@ -57,6 +57,7 @@ Space on in Finder:
 | Code and config (`.js`, `.ts`, `.tsx`, `.py`, `.rb`, `.go`, `.rs`, `.swift`, `.sh`, `.c`, `.java`, `.kt`, `.css`, `.xml`, `.yaml`, `.toml`, `.sql`, `.plist`, `Makefile` and more) | highlighted source with line numbers, edited in place with a click; a binary property list is shown as XML (not editable). XML and property lists are indented, and a minified stylesheet is laid out a declaration to a line, with Raw for the file as is, where a click edits it. Dockerfiles, nginx configuration, Scala and Terraform are highlighted too. A language with no bundled grammar (`.ps1`, `.bat`, Dart, Elixir, Haskell, Zig and others) is plain text with line numbers |
 | Archives (`.zip`, `.tar`, `.tgz`, `.tar.gz`, `.tar.bz2`, `.tbz`, `.tar.xz`, `.txz`, `.7z`, `.rar`, `.zst`, `.tzst`) | its files and folders as a tree, with sizes and dates, sortable by any column, listed without extracting anything; a click (or ↑ ↓ and Return) opens a text, code, Markdown, JSON, CSV, image or PDF file inside it in place, read-only, still without extracting it (0.4); anything else inside says to open the archive with Archive Utility; a lone compressed file of text (`server.log.gz`) shows the text itself; Open with its default app |
 | JSON (and `.jsonc`, `.json5`, comments and trailing commas allowed) | a tree, with Expand All and Collapse All; a Jupyter notebook as its cells. Raw shows the file as is, and a click edits it, with a quiet warning while it is not valid JSON |
+| JSON Lines (`.jsonl`, `.ndjson`) | one tree item per record, with blank lines skipped. Raw shows the original text and supports editing. An invalid record shows the text with its line and column. |
 | CSV and TSV | a table, first row as the header, up to 50,000 rows and 200 columns; Raw shows its text, and a click edits it |
 | Text (`.txt`, `.log`, `.conf`, `.env`, `LICENSE`, `.env.example`, `.strings`, `.pbxproj` and any other file macOS declares as text) | as is, with line numbers; text of a kind spacebar edits (not `.strings` or `.pbxproj`) is edited in place with a click. Text need not be UTF-8: a byte order mark (UTF-8, UTF-16, UTF-32), UTF-16 without one, and legacy encodings (Windows-1252, Latin-1, Shift JIS, GB 18030, EUC-KR, Big5, Windows-1251 and others) are detected, and the kind line names the encoding |
 | Rich text (`.rtf`, `.rtfd`) | drawn by AppKit's own text view, fonts, colours, tables and pictures as the document has them (mapped for a dark theme, as TextEdit does); never as RTF source |

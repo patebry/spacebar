@@ -203,7 +203,8 @@ check("a two-finger double tap zooms a fitted image to 100% about the pointer", 
       && abs(doc.convert(left, from: nil).x - under.x) < 40, "\(mag()) \(doc.convert(left, from: nil)) \(under)")
 let origin = pane.view.contentView.bounds.origin
 let pageScrolls = webView.scrolls
-Synth.send(Synth.scroll(window, at: left, dx: -60, dy: -120))
+// A synthetic scroll has no trackpad/VBL session. Keep precise pixel deltas without asking AppKit to start one.
+Synth.send(Synth.scroll(window, at: left, dx: -60, dy: -120, phased: false))
 spin(0.5)
 let moved = pane.view.contentView.bounds.origin
 check("two fingers move a zoomed image, not the page", abs(moved.y - origin.y) > 80 && abs(moved.x - origin.x) > 30 && webView.scrolls == pageScrolls,

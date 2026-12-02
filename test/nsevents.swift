@@ -43,17 +43,17 @@ enum Synth {
 
     /// Two fingers on the trackpad, moving the content by (dx, dy) points in `steps` (positive dy shows what is above), or a
     /// mouse wheel's notch when `precise` is false.
-    static func scroll(_ w: NSWindow, at p: NSPoint, dx: Double = 0, dy: Double, steps: Int = 5, precise: Bool = true, control: Bool = false) -> [NSEvent] {
+    static func scroll(_ w: NSWindow, at p: NSPoint, dx: Double = 0, dy: Double, steps: Int = 5, precise: Bool = true, control: Bool = false, phased: Bool = true) -> [NSEvent] {
         let n = precise ? steps : 1
         return (0..<n).map { i in
             let e = CGEvent(scrollWheelEvent2Source: nil, units: precise ? .pixel : .line, wheelCount: 2,
                             wheel1: Int32(dy / Double(n)), wheel2: Int32(dx / Double(n)), wheel3: 0)!
             e.setIntegerValueField(.scrollWheelEventIsContinuous, value: precise ? 1 : 0)
-            if precise { e.setIntegerValueField(.scrollWheelEventScrollPhase, value: i == 0 ? 1 : 2) }
+            if precise && phased { e.setIntegerValueField(.scrollWheelEventScrollPhase, value: i == 0 ? 1 : 2) }
             if control { e.flags = .maskControl }
             place(e, w, p)
             return NSEvent(cgEvent: e)!
-        } + (precise ? [{ let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: 0, wheel3: 0)!
+        } + (precise && phased ? [{ let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: 0, wheel3: 0)!
             e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
             e.setIntegerValueField(.scrollWheelEventScrollPhase, value: 4)
             if control { e.flags = .maskControl }

@@ -594,8 +594,10 @@ def one_selection(page, check, out):
     move = lambda dx: page.js("document.getElementById('side-list').dispatchEvent(new PointerEvent('pointermove', { bubbles: true, movementX: " + str(dx)
                               + " })); return document.getElementById('side-list').classList.contains('keyed')")
     still, moved = move(0), move(3)
-    check(still and not moved and page.js(LIT)['lit'] == ['03.txt'], 'one selection: the pointer moving over the list brings its hover back; standing still does not',
-          json.dumps([still, moved]))
+    pointer = page.js(LIT)
+    check(still and not moved and pointer['active'] == '03.txt' and set(pointer['lit']) == {'03.txt', *pointer['hover']},
+          'one selection: the pointer moving over the list brings its hover back; standing still does not',
+          json.dumps([still, moved, pointer]))
 
     # The file on screen is always lit when drawn: with the cursor filtered out, and after an open the keys did not make.
     # End parks the cursor on the folder (the last row), which opens nothing, so 05.txt stays the file on screen.
@@ -3399,16 +3401,22 @@ def folder_grid(page, check, out):
     g = grid()
     mid = page.js("""const t = [...document.querySelectorAll('#doc a.gt')].map((a) => +a.textContent.slice(4, 8)); return [Math.min(...t), Math.max(...t)];""")
     check(g['tiles'] <= 120 and 2000 < mid[0] < mid[1] < 3000, 'grid: scrolled halfway, the tiles in the page are those halfway', json.dumps([g['tiles'], mid]))
-    # A fast scroll through the whole grid, forty screens in one go: the tiles passed over are dropped before they load.
+    def thumbnails_finished():
+        return (page.cmd('@thumbs')['result']['pending'] == 0
+                and page.js("return [...document.querySelectorAll('#doc a.gt')].every(a => a.querySelector('img.ld'))"))
+
+    # Finish the previous viewport before measuring how many thumbnails this scroll produces.
+    poll(page, thumbnails_finished)
     s0 = page.cmd('@thumbs')['result']
+    # Scroll forty times in one turn, through the same frame-coalesced listener as real scrolling.
     page.cmd("""@eval:(() => { const h = document.querySelector('.ov-grid').offsetHeight;
-      for (let i = 1; i <= 40; i++) { window.scrollTo(0, h * i / 41); gridWindow(); } return 0; })()""")
+      for (let i = 1; i <= 40; i++) window.scrollTo(0, h * i / 41); return 0; })()""")
     page.cmd('@wait:1.0')
     s1 = page.cmd('@thumbs')['result']
     poll(page, lambda: s1.update(page.cmd('@thumbs')['result']) or s1['pending'] == 0)
     made = s1['made'] - s0['made']
     # A load already under way when its tile went may finish: at most one round of loads more than the last screen.
-    check(made <= grid()['tiles'] + 8 and s1['pending'] == 0, 'grid: scrolled through 5,000 images at once, only the last screen of thumbnails is made',
+    check(s0['pending'] == 0 and made <= grid()['tiles'] + 8 and s1['pending'] == 0, 'grid: scrolled through 5,000 images at once, only the last screen of thumbnails is made',
           json.dumps({'made': made, 'tiles': grid()['tiles']}))
     # Thumbnails slow to make (150 ms each): a scroll past tiles still loading stops their loads, and what is queued is never made.
     page.cmd('@thumbs:slow=0.15')
@@ -3421,12 +3429,8 @@ def folder_grid(page, check, out):
         ww = page.cmd('@wait:0.05')
         stops += len(msgs(rr, '_thumbStop') + msgs(ww, '_thumbStop'))
     # Two workers can take longer than 2.5 s to drain a viewport of deliberately slowed thumbnails.
-    s1 = {}
-    def thumbnails_finished():
-        s1.update(page.cmd('@thumbs')['result'])
-        return s1['pending'] == 0 and page.js("return [...document.querySelectorAll('#doc a.gt')].every(a => a.querySelector('img.ld'))")
-
     stops += len(msgs({'messages': poll(page, thumbnails_finished)}, '_thumbStop'))
+    s1 = page.cmd('@thumbs')['result']
     made, dropped = s1['made'] - s0['made'], s1['dropped'] - s0['dropped'] + s1['abandoned'] - s0['abandoned']
     check(stops > 0 and dropped > 0 and made < 15 * 8 and s1['pending'] == 0 and s1['peak'] <= 6,
           'grid: scrolling past thumbnails being made stops their loads; the dropped ones are never made, six at a time at most',

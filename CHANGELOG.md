@@ -5,6 +5,7 @@ Each release's notes on GitHub also list its commits. This file keeps what chang
 ## Unreleased
 
 - Open long logs sooner by showing the text before colouring timestamps and severity.
+- Use less memory when previewing and scrolling PDFs on macOS 27.
 
 ## 0.5
 

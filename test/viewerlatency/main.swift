@@ -159,6 +159,7 @@ func nativeUp(_ w: ViewerWindow) -> Bool {
     while let v = stack.popLast() {
         stack += v.subviews
         if v.isHidden || v.superview == nil { continue }
+        if let p = v as? PDFReadingView, p.painted { return true }
         if let p = v as? PDFView, p.document != nil, p.frame.width > 0 { return true }
         if let s = v as? ImageScrollView, (s.documentView as? NSImageView)?.image != nil, s.frame.width > 0 { return true }
     }

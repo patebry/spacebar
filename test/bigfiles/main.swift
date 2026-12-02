@@ -137,6 +137,7 @@ func nativeUp() -> Bool {
     while let v = stack.popLast() {
         stack += v.subviews
         if v.isHidden || v.superview == nil { continue }
+        if let p = v as? PDFReadingView, p.painted { return true }
         if let p = v as? PDFView, p.document != nil, p.frame.width > 0 { return true }
         if let s = v as? ImageScrollView, (s.documentView as? NSImageView)?.image != nil, s.frame.width > 0 { return true }
     }
@@ -172,9 +173,7 @@ let cases: [Case] = [
     Case(name: "Markdown 4 MB (BOM, CRLF, [[links]])", file: "notes/big.md", up: "document.querySelectorAll('#doc h2').length > 1000",
          check: "(current.view || 'markdown') + ':' + current.text.length + ':' + current.text.charCodeAt(0) + ':' + current.text.includes('\\r') + ':' + document.querySelectorAll('#doc h2').length",
          expect: "markdown:\(markdown.utf16.count):65279:false:2000"),
-    // PDFKit has opened the document before the page is told to draw the PDF view; the native view is placed from the page's
-    // layout on an animation frame, which a locked screen never runs, so it is timed only where there is one.
-    Case(name: "PDF 500 pages", file: "pages-500.pdf", up: "current.view === 'pdf'", check: "current.view", expect: "pdf"),
+    Case(name: "PDF 500 pages", file: "pages-500.pdf", up: nil, check: "current.view", expect: "pdf"),
     Case(name: "PNG 12k x 12k", file: "huge-12k.png", up: "(() => { const i = document.querySelector('#doc .img-stage img'); return !!(i && i.complete && i.naturalWidth); })()",
          check: "(() => { const i = document.querySelector('#doc .img-stage img'); return i ? i.naturalWidth + 'x' + i.naturalHeight : ''; })()", expect: "12000x12000"),
     Case(name: "zip 10k entries", file: "many-10k.zip", up: "document.querySelectorAll('#doc [data-path]').length >= 50",

@@ -377,7 +377,7 @@
   #doc .code-view pre.code { flex: 1 1 auto; }
   /* Wrapped: the rows no longer match the line numbers, which go. */
   #doc .code-view.wrap > .gutter { display: none; }
-  #doc .code-view.wrap > pre.code { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #doc .code-view.wrap > pre.code { flex-basis: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   #doc .viewer-note.trunc-tail { margin: 10px 0 0; }
   #doc .viewer-image { margin: 0; }
   #doc .img-stage { -webkit-user-select: none; user-select: none; }

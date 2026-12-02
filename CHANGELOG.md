@@ -2,6 +2,10 @@
 
 Each release's notes on GitHub also list its commits. This file keeps what changed for someone using spacebar.
 
+## Unreleased
+
+- Open long logs sooner by showing the text before colouring timestamps and severity.
+
 ## 0.5
 
 ### Windows that stay
